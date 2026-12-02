@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from PIL import Image
 
-from backend import auth, drive_client, fast_search
+from backend import auth, content_generator, drive_client, fast_search
 from backend.app import app
 from backend.catalog_io import SYSTEM_EXPORT_COLUMNS, parse_catalog_workbook
 from backend.exporter import export_catalog_to_excel
@@ -220,3 +220,158 @@ def test_pandas_free_csv_parse_and_excel_export_roundtrip(tmp_path: Path):
     assert ws.cell(2, 8).value == "AHA BHA"
     assert ws.cell(2, 9).value == "Semprotkan"
     assert ws.cell(2, 10).value == "https://drive.google.com/uc?export=view&id=file_xyz"
+
+
+def test_konten_menu_route_and_nav_links():
+    with TestClient(app) as client:
+        r_home = client.get("/")
+        assert r_home.status_code == 200
+        assert 'href="/konten"' in r_home.text
+
+        r_konten = client.get("/konten")
+        assert r_konten.status_code == 200
+        assert "Pengisi Deskripsi, Kandungan" in r_konten.text
+        assert 'href="/"' in r_konten.text
+
+
+@pytest.mark.asyncio
+async def test_content_generate_zero_key_and_preserve_photos(tmp_path: Path):
+    fast_search._shopify_catalog_cache.clear()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "cosrx.com/products.json" in url:
+            if "page=1" in url:
+                return httpx.Response(
+                    200,
+                    json={
+                        "products": [
+                            {
+                                "title": "Low pH Good Morning Gel Cleanser",
+                                "body_html": (
+                                    "<p>A gentle low pH gel cleanser formulated with Tea Tree Oil and BHA "
+                                    "to remove dead skin cells and excess oil.</p>"
+                                ),
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"products": []})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real_client(*args, **kwargs)
+
+    with patch("backend.content_generator.httpx.AsyncClient", side_effect=patched_client):
+        with TestClient(app) as client:
+            res = client.post(
+                "/api/content/generate",
+                json={
+                    "item": {
+                        "sku": "1004010020101",
+                        "nama": "COSRX Low pH Good Morning Gel Cleanser 150ml",
+                        "brand": "COSRX",
+                        "kategori": "Skincare / Face Care / Face Cleanser",
+                        "deskripsi": "",
+                        "kandungan": "",
+                        "cara_pakai": "",
+                        "existing_photos": ["https://drive.google.com/uc?export=view&id=keep_photo"],
+                    },
+                    "fill_only_empty": True,
+                    "use_ai": False,
+                },
+            )
+            assert res.status_code == 200
+            item = res.json()["item"]
+            assert item["content_status"] == "done"
+            assert "sabun pembersih wajah" in item["deskripsi"].lower()
+            assert "• Tea Tree Oil:" in item["kandungan"]
+            assert "1. Basahi wajah dengan air" in item["cara_pakai"]
+
+            # Export catalog preserves existing_photos when no new cover is set
+            exp = client.post(
+                "/api/export-catalog",
+                json={"items": [item], "search_mode": "content_fill"},
+            )
+            assert exp.status_code == 200
+            out_file = tmp_path / "konten_out.xlsx"
+            out_file.write_bytes(exp.content)
+            wb = load_workbook(out_file)
+            ws = wb["Informasi Penjualan"]
+            assert ws.cell(2, 7).value == item["deskripsi"]
+            assert ws.cell(2, 10).value == "https://drive.google.com/uc?export=view&id=keep_photo"
+
+
+@pytest.mark.asyncio
+async def test_content_generate_with_9router_retry(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("AI_API_KEY", "sk-r9k-test")
+    monkeypatch.setenv("AI_BASE_URL", "https://9router.example.com/v1")
+    monkeypatch.setenv("AI_MODEL", "anthropic/claude-3-5-sonnet")
+
+    attempts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "9router.example.com/v1/chat/completions" in url:
+            body = json.loads(request.content.decode("utf-8"))
+            attempts.append(body)
+            if "response_format" in body:
+                return httpx.Response(400, json={"error": "unsupported response_format"})
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": (
+                                    "```json\n"
+                                    '{"deskripsi": "Deskripsi 9Router.", '
+                                    '"kandungan": "• Ceramide: Merawat barrier.", '
+                                    '"cara_pakai": "1. Aplikasikan merata."}'
+                                    "\n```"
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real_client(*args, **kwargs)
+
+    with patch("backend.content_generator.httpx.AsyncClient", side_effect=patched_client):
+        with TestClient(app) as client:
+            health = client.get("/api/health").json()
+            assert health["ai"]["configured"] is True
+            assert health["ai"]["provider"] == "9router/openai"
+
+            res = client.post(
+                "/api/content/generate",
+                json={
+                    "item": {
+                        "sku": "SKU-9R",
+                        "nama": "G2G Moisturizer",
+                        "brand": "Glad2Glow",
+                        "kategori": "Skincare / Moisturizer",
+                    },
+                    "use_ai": True,
+                },
+            )
+            assert res.status_code == 200
+            data = res.json()
+            assert data["ai_used"] is True
+            assert data["item"]["deskripsi"] == "Deskripsi 9Router."
+            assert len(attempts) == 2
+
+    monkeypatch.delenv("AI_API_KEY", raising=False)
+    monkeypatch.delenv("AI_BASE_URL", raising=False)
+    monkeypatch.delenv("AI_MODEL", raising=False)

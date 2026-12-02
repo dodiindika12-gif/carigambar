@@ -42,6 +42,12 @@ from backend.config import (
     save_sources,
 )
 from backend.drive_client import ensure_public_folder, get_drive_config_status, upload_image_bytes_to_drive
+from backend.content_generator import (
+    build_base_product_key,
+    generate_product_copy,
+    get_ai_provider_info,
+    lookup_product_knowledge,
+)
 from backend.exporter import export_catalog_to_excel
 from backend.fast_search import search_single_sku_fast, validate_public_http_url
 from backend.image_tools import DEFAULT_USER_AGENT, build_images_zip, convert_to_square_1080, is_rembg_available
@@ -126,12 +132,27 @@ class DriveInitFolderRequest(BaseModel):
     parent_folder_id: str = ""
 
 
+class GenerateContentRequest(BaseModel):
+    item: dict[str, Any]
+    shopify_domain: str = ""
+    fill_only_empty: bool = True
+    use_ai: bool = True
+
+
 @app.get("/", response_class=HTMLResponse)
 async def serve_index() -> HTMLResponse:
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend tidak ditemukan.")
     return HTMLResponse(index_path.read_text(encoding="utf-8"))
+
+
+@app.get("/konten", response_class=HTMLResponse)
+async def serve_konten() -> HTMLResponse:
+    konten_path = FRONTEND_DIR / "konten.html"
+    if not konten_path.exists():
+        raise HTTPException(status_code=404, detail="Halaman konten tidak ditemukan.")
+    return HTMLResponse(konten_path.read_text(encoding="utf-8"))
 
 
 @app.get("/api/health")
@@ -147,6 +168,7 @@ async def healthcheck() -> dict[str, Any]:
         "serverless_mode": vercel_env or not pw_ok,
         "drive_status": get_drive_config_status(),
         "auth_required": is_auth_required(),
+        "ai": get_ai_provider_info(),
         "serper_configured": bool((os.environ.get("SERPER_API_KEY") or "").strip()),
         "google_cse_configured": bool(
             (os.environ.get("GOOGLE_CSE_API_KEY") or "").strip()
@@ -553,3 +575,57 @@ async def drive_upload_image(
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+# --- Menu 2: Deskripsi, Kandungan & Cara Pakai Generator Endpoint ---
+@app.post("/api/content/generate")
+async def generate_sku_content_endpoint(req: GenerateContentRequest) -> dict[str, Any]:
+    item = dict(req.item)
+    brand = str(item.get("raw_brand") or item.get("brand") or "").strip()
+    nama = str(item.get("product_name") or item.get("nama") or "").strip()
+    kategori = str(item.get("kategori") or "").strip()
+    if not nama:
+        raise HTTPException(status_code=400, detail="Nama produk tidak boleh kosong.")
+
+    base_key = build_base_product_key(brand, nama)
+    cur_desc = str(item.get("deskripsi") or "").strip()
+    cur_kand = str(item.get("kandungan") or "").strip()
+    cur_cara = str(item.get("cara_pakai") or "").strip()
+
+    if req.fill_only_empty and cur_desc and cur_kand and cur_cara:
+        item["content_status"] = "preserved"
+        item["content_source_info"] = "Dipertahankan (sudah terisi)"
+        return {"item": item, "base_key": base_key, "ai_used": False, "sources_used": []}
+
+    evidence = await lookup_product_knowledge(
+        brand=brand,
+        nama=nama,
+        shopify_domain=req.shopify_domain,
+    )
+    generated = await generate_product_copy(
+        brand=brand,
+        nama=nama,
+        kategori=kategori,
+        evidence=evidence,
+        use_ai=req.use_ai,
+    )
+
+    if not req.fill_only_empty or not cur_desc:
+        item["deskripsi"] = generated["deskripsi"]
+    if not req.fill_only_empty or not cur_kand:
+        item["kandungan"] = generated["kandungan"]
+    if not req.fill_only_empty or not cur_cara:
+        item["cara_pakai"] = generated["cara_pakai"]
+
+    src_list = generated.get("sources_used") or []
+    src_label = ", ".join(src_list) if src_list else "Ekstraktor Katalog ID"
+    ai_prefix = "AI + " if generated.get("ai_used") else ""
+    item["content_source_info"] = f"{ai_prefix}{src_label}"
+    item["content_status"] = "done"
+
+    return {
+        "item": item,
+        "base_key": base_key,
+        "ai_used": bool(generated.get("ai_used")),
+        "sources_used": src_list,
+    }

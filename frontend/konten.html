@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Isi Deskripsi, Kandungan &amp; Cara Pakai — beautykendari.id</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Langsung ke konten utama</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-block">
+        <span class="brand-mark" aria-hidden="true">BC</span>
+        <div>
+          <p class="brand-title">Beauty Catalog Studio</p>
+          <p class="brand-subtitle">Menu Pengisian <strong>Deskripsi</strong>, <strong>Kandungan</strong> &amp; <strong>Cara Pakai</strong> — <strong>beautykendari.id</strong></p>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Navigasi menu tools">
+        <a href="/" class="nav-tool-pill">Update Foto HD (1:1)</a>
+        <a href="/konten" class="nav-tool-pill is-active">Isi Deskripsi &amp; Kandungan</a>
+      </nav>
+
+      <div class="header-actions">
+        <span id="ai-mode-pill" class="queue-variant-pill">Mengecek mesin...</span>
+        <div class="job-status-pill" id="global-status-pill" data-state="idle" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="global-status-text">Siap dijalankan</span>
+        </div>
+        <button type="button" id="auth-logout-btn" class="btn-ghost-sm" hidden>Keluar</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Team Access Password Gate -->
+  <dialog id="auth-gate-modal" class="app-modal auth-modal" aria-labelledby="auth-modal-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="auth-modal-title">Akses Tim Beauty Kendari</h2>
+        <p class="panel-sub">Masukkan password tim untuk menggunakan tool pengisi deskripsi katalog.</p>
+      </div>
+    </div>
+    <form id="auth-login-form" class="modal-body">
+      <div class="field-group">
+        <label for="auth-password-input">Password Tim</label>
+        <input id="auth-password-input" type="password" required autocomplete="current-password" placeholder="Masukkan password akses...">
+      </div>
+      <p id="auth-error-msg" class="field-error" hidden></p>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary">Masuk</button>
+      </div>
+    </form>
+  </dialog>
+
+  <main id="main-content" class="studio-shell">
+    <section class="studio-intro" aria-labelledby="page-heading">
+      <div class="intro-copy">
+        <h1 id="page-heading">Pengisi Deskripsi, Kandungan &amp; Cara Pakai</h1>
+        <p class="intro-desc">
+          Unggah file Excel/CSV format 19 kolom sistem. Menu ini menarik data dari situs resmi Shopify, Guardian Indonesia, &amp; INCI Decoder (plus AI 9Router/OpenAI/Gemini bila dikonfigurasi, atau sintesis Bahasa Indonesia otomatis tanpa API key), sambil menjaga seluruh kolom foto dan kolom sistem lainnya tetap utuh.
+        </p>
+      </div>
+      <div class="intro-quick-actions">
+        <button type="button" id="load-sample-btn" class="btn-primary-outline">Muat Contoh Katalog (5 Produk)</button>
+        <a href="/api/catalog/template" class="btn-secondary-sm" download>Unduh Template Excel</a>
+      </div>
+    </section>
+
+    <section class="import-grid" aria-label="Import dan kontrol konten">
+      <div class="panel control-panel">
+        <div class="panel-header">
+          <h2>1. Unggah Katalog &amp; Opsi Pengisian</h2>
+        </div>
+
+        <div class="upload-dropzone" id="upload-dropzone">
+          <label for="catalog-file-input" class="upload-label">
+            <span class="upload-title">Pilih file Excel (.xlsx) atau CSV (.csv)</span>
+            <span class="upload-hint">Kolom foto (foto_1_sampul..foto_10) &amp; sheet lain akan dipertahankan 100% utuh</span>
+          </label>
+          <input id="catalog-file-input" type="file" accept=".xlsx,.csv" class="file-input-control">
+          <p id="upload-status-text" class="field-hint">Belum ada file diunggah.</p>
+          <p id="upload-error" class="field-error" hidden></p>
+        </div>
+
+        <form id="content-run-form" novalidate>
+          <div class="field-group">
+            <label for="shopify-domain-input">Domain Brand Shopify (Opsional)</label>
+            <input id="shopify-domain-input" type="text" placeholder="mis. www.glad2glow.com (Glad2Glow, COSRX, Skintific, Originote otomatis)">
+          </div>
+
+          <div class="toggle-group">
+            <label class="checkbox-label" for="fill-only-empty-toggle">
+              <input id="fill-only-empty-toggle" type="checkbox" checked>
+              <span>Hanya isi kolom yang masih kosong (pertahankan isi lama)</span>
+            </label>
+            <label class="checkbox-label" for="share-variants-toggle">
+              <input id="share-variants-toggle" type="checkbox" checked>
+              <span>Samakan otomatis varian/shade sejenis (lebih cepat &amp; konsisten)</span>
+            </label>
+            <label class="checkbox-label" id="use-ai-row" for="use-ai-toggle" hidden>
+              <input id="use-ai-toggle" type="checkbox">
+              <span>Gunakan AI 9Router / OpenAI / Gemini (aktif dari Env Var Vercel)</span>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="start-btn" class="btn-primary" disabled>Isi Deskripsi, Kandungan &amp; Cara Pakai</button>
+            <button type="button" id="pause-btn" class="btn-secondary" disabled>Pause</button>
+            <button type="button" id="cancel-btn" class="btn-secondary" disabled>Hentikan</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="panel queue-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Progres &amp; Log Eksekusi</h2>
+            <p class="panel-sub">Hasil dapat langsung diedit per baris sebelum ekspor Excel.</p>
+          </div>
+          <button type="button" id="export-excel-btn" class="btn-primary" disabled>Unduh Excel (.xlsx) Siap Upload</button>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-cell"><span class="metric-label">Total SKU</span><strong class="metric-value" id="m-total">0</strong></div>
+          <div class="metric-cell"><span class="metric-label">Terisi Lengkap</span><strong class="metric-value" id="m-complete">0</strong></div>
+          <div class="metric-cell"><span class="metric-label">Baru Diisi</span><strong class="metric-value" id="m-generated">0</strong></div>
+          <div class="metric-cell"><span class="metric-label">Dipertahankan</span><strong class="metric-value" id="m-preserved">0</strong></div>
+        </div>
+
+        <div class="progress-meta">
+          <span id="stage-label">Menunggu file katalog...</span>
+          <span id="progress-ratio" class="tabular-num">0 / 0</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+
+        <div id="error-banner" class="alert-banner alert-error" role="alert" hidden>
+          <span id="error-banner-text"></span>
+        </div>
+
+        <div class="log-box-header">
+          <span>Log Eksekusi</span>
+        </div>
+        <div id="log-console" class="log-console">
+          <p class="log-empty">Log proses pengisian deskripsi, kandungan, dan cara pakai akan tampil di sini.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel review-panel" aria-labelledby="editor-heading">
+      <div class="panel-header review-header">
+        <div>
+          <h2 id="editor-heading">2. Review &amp; Edit Langsung</h2>
+          <p class="panel-sub" id="editor-summary">Unggah file katalog di atas untuk menampilkan daftar SKU.</p>
+        </div>
+        <div class="filter-inputs">
+          <input id="search-filter-input" type="search" class="search-input" placeholder="Cari SKU, Nama, atau Brand...">
+          <select id="status-filter-select" class="select-compact">
+            <option value="all">Semua Status</option>
+            <option value="pending">Belum Lengkap</option>
+            <option value="done">Baru Diisi</option>
+            <option value="preserved">Dipertahankan</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="cards-container" class="review-cards-list"></div>
+    </section>
+  </main>
+
+  <script src="/static/konten.js" defer></script>
+</body>
+</html>

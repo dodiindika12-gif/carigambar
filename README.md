@@ -12,8 +12,12 @@ Aplikasi web (FastAPI + Pure-HTTP Connectors + Client WASM Remove-BG + Google Dr
 3. **Kurasi Visual + Tempel URL Manual + Hapus Background 1:1 di Browser**:
    - Bandingkan **Foto Lama vs Kandidat HD** per SKU, edit query / **Cari Ulang**, atau tempel URL gambar manual dari Google Images.
    - Saat klik **Proses 1:1 Putih + Upload Drive + Export Excel**, browser tim memproses gambar ke `1080×1080` RGB `#FFFFFF` (memakai AI WASM `@imgly/background-removal` untuk gambar yang belum berlatar putih), mengunggah otomatis ke folder publik **Google Drive**, mengganti `foto_1_sampul` dengan link `https://drive.google.com/uc?export=view&id=<FILE_ID>`, lalu langsung mengunduh `.xlsx` siap upload.
-4. **Proteksi Akses Tim**:
-   - Set environment variable `TEAM_ACCESS_PASSWORD` agar aplikasi meminta password tim sebelum digunakan.
+4. **Menu Terpisah `/konten` — Pengisi Deskripsi, Kandungan & Cara Pakai**:
+   - Akses melalui tombol menu **Isi Deskripsi & Kandungan** (`/konten`) di navigasi atas.
+   - Menarik teks & bahan resmi dari Shopify, Guardian, dan INCI Decoder (plus AI **9Router / OpenAI / Gemini** jika `AI_API_KEY` diisi, atau mesin sintesis Bahasa Indonesia otomatis tanpa API key).
+   - Mempertahankan `foto_1_sampul..foto_10` serta isi kolom lama jika opsi **Hanya isi kolom yang masih kosong** aktif.
+5. **Proteksi Akses Tim**:
+   - Set environment variable `TEAM_ACCESS_PASSWORD` agar aplikasi meminta password tim sebelum digunakan (melindungi `/` dan `/konten` sekaligus).
 
 ---
 
@@ -47,6 +51,7 @@ Agar server Vercel dapat membuat folder publik dan mengunggah hasil gambar 1:1 k
    - `GOOGLE_REFRESH_TOKEN` = dari langkah 2
    - *(Opsional)* `GOOGLE_DRIVE_PARENT_FOLDER_ID` = ID folder induk di Google Drive agar folder batch tim tersusun di dalamnya
    - *(Opsional)* `SERPER_API_KEY` atau `GOOGLE_CSE_API_KEY` + `GOOGLE_CSE_CX` = fallback pencarian Google Images otomatis
+   - *(Opsional untuk Menu `/konten`)* `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` (untuk 9Router / OpenAI-compatible dengan URL publik; tanpa ini tetap berjalan otomatis)
 3. Klik **Deploy**. Setelah selesai, bagikan URL Vercel + password tim ke staf Anda.
 
 ---

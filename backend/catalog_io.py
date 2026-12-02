@@ -445,16 +445,20 @@ def style_system_products_sheet(ws, row_count: int) -> None:
         cell.border = cell_border
 
     for r_idx in range(2, row_count + 2):
-        ws.row_dimensions[r_idx].height = 20
         for c_idx in range(1, col_count + 1):
             cell = ws.cell(row=r_idx, column=c_idx)
             cell.border = cell_border
             val = str(cell.value or "")
+            is_text_col = c_idx in (7, 8, 9)
             if c_idx >= 10 and val.startswith(("http://", "https://")):
                 cell.font = link_font
             else:
                 cell.font = body_font
-            cell.alignment = Alignment(horizontal="left", vertical="center")
+            cell.alignment = Alignment(
+                horizontal="left",
+                vertical="top" if is_text_col else "center",
+                wrap_text=is_text_col,
+            )
 
     widths = {
         "id": 38,
@@ -463,9 +467,9 @@ def style_system_products_sheet(ws, row_count: int) -> None:
         "status": 12,
         "kategori": 34,
         "brand": 18,
-        "deskripsi": 32,
-        "kandungan": 28,
-        "cara_pakai": 28,
+        "deskripsi": 46,
+        "kandungan": 46,
+        "cara_pakai": 50,
     }
     for col_idx, col_name in enumerate(SYSTEM_EXPORT_COLUMNS, start=1):
         col_letter = get_column_letter(col_idx)
