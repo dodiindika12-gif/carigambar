@@ -375,3 +375,45 @@ async def test_content_generate_with_9router_retry(monkeypatch: pytest.MonkeyPat
     monkeypatch.delenv("AI_API_KEY", raising=False)
     monkeypatch.delenv("AI_BASE_URL", raising=False)
     monkeypatch.delenv("AI_MODEL", raising=False)
+
+
+@pytest.mark.asyncio
+async def test_content_generate_unreachable_9router_falls_back_without_500(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("AI_API_KEY", "sk-r9k-test")
+    monkeypatch.setenv("AI_BASE_URL", "http://localhost:20128/v1")
+    monkeypatch.setenv("AI_MODEL", "chat")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "localhost:20128" in str(request.url):
+            raise httpx.ConnectError("Connection refused", request=request)
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real_client(*args, **kwargs)
+
+    with patch("backend.content_generator.httpx.AsyncClient", side_effect=patched_client):
+        with TestClient(app) as client:
+            res = client.post(
+                "/api/content/generate",
+                json={
+                    "item": {
+                        "sku": "SKU-9R-FALLBACK",
+                        "nama": "GLAD2GLOW Sunscreen Gel SPF 50",
+                        "brand": "Glad2Glow",
+                        "kategori": "Skincare / Sunscreen",
+                    },
+                    "use_ai": True,
+                },
+            )
+            assert res.status_code == 200
+            data = res.json()
+            assert data["ai_used"] is False
+            assert "tabir surya" in data["item"]["deskripsi"].lower()
+
+    monkeypatch.delenv("AI_API_KEY", raising=False)
+    monkeypatch.delenv("AI_BASE_URL", raising=False)
+    monkeypatch.delenv("AI_MODEL", raising=False)

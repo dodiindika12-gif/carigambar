@@ -639,6 +639,8 @@ async def _call_openai_compatible(prompt: str) -> dict[str, str] | None:
     api_key, base_url, model = _get_openai_compatible_config()
     if not api_key:
         return None
+    if not base_url.startswith(("http://", "https://")):
+        base_url = f"https://{base_url}"
     endpoint = _resolve_chat_completions_url(base_url)
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
@@ -648,19 +650,22 @@ async def _call_openai_compatible(prompt: str) -> dict[str, str] | None:
         "response_format": {"type": "json_object"},
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(endpoint, headers=headers, json=payload_json_mode)
-        if resp.status_code in (400, 422):
-            resp = await client.post(
-                endpoint,
-                headers=headers,
-                json={"model": model, "temperature": 0.3, "messages": [{"role": "user", "content": prompt}]},
-            )
-    if resp.status_code != 200:
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(endpoint, headers=headers, json=payload_json_mode)
+            if resp.status_code in (400, 422):
+                resp = await client.post(
+                    endpoint,
+                    headers=headers,
+                    json={"model": model, "temperature": 0.3, "messages": [{"role": "user", "content": prompt}]},
+                )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+        return _parse_json_object(text)
+    except Exception:
         return None
-    data = resp.json()
-    text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
-    return _parse_json_object(text)
 
 
 async def _call_gemini(prompt: str) -> dict[str, str] | None:
@@ -673,13 +678,16 @@ async def _call_gemini(prompt: str) -> dict[str, str] | None:
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
     }
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        resp = await client.post(url, params={"key": api_key}, json=payload)
-    if resp.status_code != 200:
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(url, params={"key": api_key}, json=payload)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        text = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text") or ""
+        return _parse_json_object(text)
+    except Exception:
         return None
-    data = resp.json()
-    text = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text") or ""
-    return _parse_json_object(text)
 
 
 async def generate_product_copy(

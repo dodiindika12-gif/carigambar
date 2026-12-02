@@ -78,25 +78,34 @@ async def _drive_request_with_retry(
 ) -> httpx.Response:
     """Execute Google Drive API request with OAuth token refresh and rate-limit backoff."""
     last_resp: httpx.Response | None = None
+    last_exc: Exception | None = None
+    base_headers = dict(kwargs.pop("headers", {}) or {})
     for attempt in range(1, 5):
-        token = await get_google_access_token(client, force_refresh=(attempt == 2 and last_resp is not None and last_resp.status_code == 401))
-        headers = dict(kwargs.pop("headers", {}) or {})
-        headers["Authorization"] = f"Bearer {token}"
-        resp = await client.request(method, url, headers=headers, **kwargs)
-        last_resp = resp
-        if resp.status_code in (200, 201):
-            return resp
-        if resp.status_code == 401 and attempt == 1:
-            await get_google_access_token(client, force_refresh=True)
-            continue
-        if resp.status_code in (403, 429, 500, 502, 503, 504):
-            wait = min(1.5 * (2 ** (attempt - 1)), 12.0)
-            await asyncio.sleep(wait)
-            continue
-        break
+        try:
+            token = await get_google_access_token(
+                client,
+                force_refresh=(attempt == 2 and last_resp is not None and last_resp.status_code == 401),
+            )
+            headers = dict(base_headers)
+            headers["Authorization"] = f"Bearer {token}"
+            resp = await client.request(method, url, headers=headers, **kwargs)
+            last_resp = resp
+            if resp.status_code in (200, 201):
+                return resp
+            if resp.status_code == 401 and attempt == 1:
+                await get_google_access_token(client, force_refresh=True)
+                continue
+            if resp.status_code in (403, 429, 500, 502, 503, 504):
+                wait = min(1.5 * (2 ** (attempt - 1)), 12.0)
+                await asyncio.sleep(wait)
+                continue
+            break
+        except httpx.HTTPError as exc:
+            last_exc = exc
+            await asyncio.sleep(min(1.5 * attempt, 6.0))
 
     status = last_resp.status_code if last_resp is not None else "ERR"
-    body = last_resp.text[:400] if last_resp is not None else ""
+    body = last_resp.text[:400] if last_resp is not None else str(last_exc or "")
     raise RuntimeError(f"Google Drive API error (HTTP {status}): {body}")
 
 

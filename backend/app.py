@@ -81,6 +81,14 @@ async def team_auth_middleware(request: Request, call_next):
     return await call_next(request)
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Kesalahan server ({type(exc).__name__}): {exc}"},
+    )
+
+
 class CleanQueryBatchRequest(BaseModel):
     items: list[dict[str, str]]
 
@@ -235,6 +243,8 @@ async def upload_catalog(file: UploadFile = File(...)) -> dict[str, Any]:
         parsed = parse_catalog_workbook(raw_bytes, file.filename or "catalog.xlsx")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"File tidak dapat dibaca ({type(exc).__name__}): {exc}") from exc
     return {
         "items": parsed["items"],
         "filename": file.filename,
@@ -541,6 +551,10 @@ async def drive_upload_image(
             raw_bytes = resp.content
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Gagal mengunduh gambar dari URL: {exc}") from exc
     else:
         raise HTTPException(status_code=400, detail="Wajib menyertakan file gambar atau image_url.")
 
