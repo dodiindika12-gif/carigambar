@@ -743,6 +743,7 @@ async function runFastHttpBatch(payload) {
             source_ids: payload.source_ids,
             min_hd_px: minHdPx,
             shopify_domain: shopifyDomain,
+            search_mode: payload.search_mode || "priority_fallback",
           }),
         });
         if (!res.ok) {
@@ -1175,6 +1176,7 @@ function buildProductReviewCard(item) {
             },
             min_hd_px: Number(els.minHdPx.value) || 500,
             shopify_domain: (els.shopifyDomainInput?.value || "").trim(),
+            search_mode: els.searchModeSelect?.value || "priority_fallback",
           }),
         });
         if (!res.ok) throw new Error("Gagal mencari ulang SKU.");

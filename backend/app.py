@@ -118,6 +118,7 @@ class SingleSkuSearchRequest(BaseModel):
     source_ids: list[str] = Field(default_factory=list)
     min_hd_px: int = Field(default=500, ge=100, le=2000)
     shopify_domain: str = ""
+    search_mode: str = "priority_fallback"
 
 
 class DriveInitFolderRequest(BaseModel):
@@ -439,6 +440,7 @@ async def search_single_sku_endpoint(req: SingleSkuSearchRequest) -> dict[str, A
         source_ids=req.source_ids,
         min_hd_px=req.min_hd_px,
         shopify_domain=req.shopify_domain,
+        search_mode=req.search_mode,
     )
     return {"item": result}
 

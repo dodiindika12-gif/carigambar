@@ -94,61 +94,52 @@ class SourceConfig(BaseModel):
 
 
 def default_sources() -> list[SourceConfig]:
-    """Built-in priority sources: Sociolla, Watsons Indonesia, BeautyHaul, and Guardian Indonesia."""
+    """Built-in priority sources starting with Shopify Brand Store (#1), Guardian, BeautyHaul, Sociolla, Watsons."""
     return [
         SourceConfig(
-            id="sociolla",
-            name="Sociolla",
-            base_url="https://www.sociolla.com/",
-            search_url_template="https://www.sociolla.com/search?q={query}",
+            id="shopify",
+            name="Shopify Brand Store",
+            base_url="https://www.glad2glow.com/",
+            search_url_template="https://www.glad2glow.com/search?q={query}",
             enabled=True,
             priority=1,
-            badge_color="#B83254",
-            notes="Sumber utama katalog kecantikan dengan foto packshot bersih dan shade swatch lengkap.",
+            badge_color="#047857",
+            notes="Sumber utama #1 packshot studio resmi brand berbasis Shopify (otomatis untuk Glad2Glow, COSRX, Skintific, Originote, atau domain Shopify kustom).",
             selectors=SelectorConfig(
-                product_name="h1.product-name, h1[class*='product'], [data-testid='product-name'], .product-detail h1, h1",
-                product_links=(
-                    "a.product-card-link, a[href*='/p/'], [class*='product-card'] a[href], "
-                    ".product-item a[href], [data-testid*='product'] a[href]"
-                ),
-                variant_container=".shade-list, .variant-list, [class*='shade'], [class*='variant']",
+                product_name=".product__title h1, h1.product-single__title, .product__title, h1",
+                product_links="a.full-unstyled-link[href*='/products/'], a[href*='/products/']",
+                variant_container="variant-radios, variant-selects, .product-form__input, .swatch",
                 variant_options=(
-                    ".shade-item, [class*='shade'] button, [class*='shade'] li, "
-                    "[class*='variant'] button, [class*='swatch'] button, "
-                    "select[name*='shade'] option, select[name*='variant'] option"
+                    "variant-radios label, .product-form__input input[type='radio'] + label, "
+                    ".swatch-element, variant-selects select option, select[name*='options'] option"
                 ),
                 image_elements=(
-                    ".product-gallery img, .product-image img, [class*='product-gallery'] img, "
-                    "[class*='product-image'] img, [class*='gallery'] img, [class*='carousel'] img, .swiper-slide img"
+                    ".product__media img, .product__media-list img, "
+                    ".product-single__photo img, .media-gallery img, main img"
                 ),
-                next_page="a[rel='next'], [class*='pagination'] .next a, button[aria-label*='Next']",
+                next_page="a.pagination__item--prev + a, a[rel='next'], .pagination a[aria-label*='Next']",
             ),
         ),
         SourceConfig(
-            id="watsons",
-            name="Watsons Indonesia",
-            base_url="https://www.watsons.co.id/",
-            search_url_template="https://www.watsons.co.id/search?text={query}",
+            id="guardian",
+            name="Guardian Indonesia",
+            base_url="https://guardianindonesia.co.id/",
+            search_url_template="https://guardianindonesia.co.id/search.html?query={query}",
             enabled=True,
             priority=2,
-            badge_color="#0F766E",
-            notes="Sumber sekunder kuat untuk skincare, personal care, dan kosmetik drugstore Indonesia.",
+            badge_color="#C2410C",
+            notes="Sumber kedua via GraphQL cepat untuk produk skincare, kosmetik, dan personal care dari Guardian Indonesia.",
             selectors=SelectorConfig(
-                product_name="h1.product-name, .product-name h1, h1[class*='title'], h1",
-                product_links=(
-                    "a.productName, a[href*='/p/'], .product-item a[href], "
-                    "e2-product-tile a[href], [class*='product'] a[href*='/p/']"
-                ),
-                variant_container=".variant-list, .swatch-list, [class*='variant'], [class*='size']",
-                variant_options=(
-                    ".variant-item, [class*='swatch'] button, [class*='variant'] button, "
-                    "[class*='variant'] a, select[name*='variant'] option"
-                ),
+                product_name="h1[class*='productFullDetail-productName'], [class*='productFullDetail'] h1, h1.product-name, h1",
+                product_links="a[class*='item-name'], [class*='gallery-items'] a[href$='.html'], [class*='item-root'] a[href$='.html']",
+                variant_container="[class*='options-root'], [class*='tileList'], .variant-list, [class*='swatch']",
+                variant_options="[class*='tile-root'], [class*='swatch-root'], button[class*='tile'], [class*='variant'] button, select option",
                 image_elements=(
-                    ".product-gallery img, .product-image-gallery img, [class*='product-gallery'] img, "
-                    "[class*='product-image'] img, .swiper-slide img, [class*='gallery'] img"
+                    "[class*='carousel-currentImage'], [class*='thumbnail-image'], "
+                    "[class*='productFullDetail'] img[src*='/media/catalog/product/'], "
+                    "img[src*='/media/catalog/product/']"
                 ),
-                next_page="a[rel='next'], .pagination .next a, button[aria-label*='Next']",
+                next_page="button[aria-label*='Next'], [class*='pagination'] button[name*='next'], a[rel='next']",
             ),
         ),
         SourceConfig(
@@ -180,25 +171,58 @@ def default_sources() -> list[SourceConfig]:
             ),
         ),
         SourceConfig(
-            id="guardian",
-            name="Guardian Indonesia",
-            base_url="https://guardianindonesia.co.id/",
-            search_url_template="https://guardianindonesia.co.id/search.html?query={query}",
+            id="sociolla",
+            name="Sociolla",
+            base_url="https://www.sociolla.com/",
+            search_url_template="https://www.sociolla.com/search?q={query}",
             enabled=True,
             priority=4,
-            badge_color="#C2410C",
-            notes="Sumber keempat untuk produk skincare, kosmetik, dan personal care dari Guardian Indonesia.",
+            badge_color="#B83254",
+            notes="Sumber katalog kecantikan dengan foto packshot bersih dan shade swatch lengkap.",
             selectors=SelectorConfig(
-                product_name="h1[class*='productFullDetail-productName'], [class*='productFullDetail'] h1, h1.product-name, h1",
-                product_links="a[class*='item-name'], [class*='gallery-items'] a[href$='.html'], [class*='item-root'] a[href$='.html']",
-                variant_container="[class*='options-root'], [class*='tileList'], .variant-list, [class*='swatch']",
-                variant_options="[class*='tile-root'], [class*='swatch-root'], button[class*='tile'], [class*='variant'] button, select option",
-                image_elements=(
-                    "[class*='carousel-currentImage'], [class*='thumbnail-image'], "
-                    "[class*='productFullDetail'] img[src*='/media/catalog/product/'], "
-                    "img[src*='/media/catalog/product/']"
+                product_name="h1.product-name, h1[class*='product'], [data-testid='product-name'], .product-detail h1, h1",
+                product_links=(
+                    "a.product-card-link, a[href*='/p/'], [class*='product-card'] a[href], "
+                    ".product-item a[href], [data-testid*='product'] a[href]"
                 ),
-                next_page="button[aria-label*='Next'], [class*='pagination'] button[name*='next'], a[rel='next']",
+                variant_container=".shade-list, .variant-list, [class*='shade'], [class*='variant']",
+                variant_options=(
+                    ".shade-item, [class*='shade'] button, [class*='shade'] li, "
+                    "[class*='variant'] button, [class*='swatch'] button, "
+                    "select[name*='shade'] option, select[name*='variant'] option"
+                ),
+                image_elements=(
+                    ".product-gallery img, .product-image img, [class*='product-gallery'] img, "
+                    "[class*='product-image'] img, [class*='gallery'] img, [class*='carousel'] img, .swiper-slide img"
+                ),
+                next_page="a[rel='next'], [class*='pagination'] .next a, button[aria-label*='Next']",
+            ),
+        ),
+        SourceConfig(
+            id="watsons",
+            name="Watsons Indonesia",
+            base_url="https://www.watsons.co.id/",
+            search_url_template="https://www.watsons.co.id/search?text={query}",
+            enabled=True,
+            priority=5,
+            badge_color="#0F766E",
+            notes="Sumber kelima untuk skincare, personal care, dan kosmetik drugstore Indonesia.",
+            selectors=SelectorConfig(
+                product_name="h1.product-name, .product-name h1, h1[class*='title'], h1",
+                product_links=(
+                    "a.productName, a[href*='/p/'], .product-item a[href], "
+                    "e2-product-tile a[href], [class*='product'] a[href*='/p/']"
+                ),
+                variant_container=".variant-list, .swatch-list, [class*='variant'], [class*='size']",
+                variant_options=(
+                    ".variant-item, [class*='swatch'] button, [class*='variant'] button, "
+                    "[class*='variant'] a, select[name*='variant'] option"
+                ),
+                image_elements=(
+                    ".product-gallery img, .product-image-gallery img, [class*='product-gallery'] img, "
+                    "[class*='product-image'] img, .swiper-slide img, [class*='gallery'] img"
+                ),
+                next_page="a[rel='next'], .pagination .next a, button[aria-label*='Next']",
             ),
         ),
     ]

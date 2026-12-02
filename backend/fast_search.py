@@ -428,13 +428,69 @@ async def _search_web_images_api(client: httpx.AsyncClient, query: str) -> list[
     return []
 
 
+async def _probe_and_score_candidates(
+    client: httpx.AsyncClient,
+    raw_candidates: list[dict[str, Any]],
+    min_hd_px: int,
+) -> list[dict[str, Any]]:
+    seen_urls: set[str] = set()
+    deduped_raw: list[dict[str, Any]] = []
+    for c in raw_candidates:
+        url = c.get("url") or ""
+        if url and url not in seen_urls and is_relevant_product_image(url):
+            seen_urls.add(url)
+            deduped_raw.append(c)
+
+    deduped_raw = deduped_raw[:10]
+    sem = asyncio.Semaphore(5)
+
+    async def _probe(idx: int, cand: dict[str, Any]) -> dict[str, Any] | None:
+        async with sem:
+            info = await probe_remote_image_info(cand["url"], client=client)
+        if info and info.get("is_flat_icon"):
+            return None
+        w = info["width"] if info else 0
+        h = info["height"] if info else 0
+        is_white = bool(info["is_white_bg"]) if info else False
+        max_dim = max(w, h)
+        if w > 0 and h > 0 and max_dim < 180:
+            return None
+        score = score_packshot_candidate(
+            url=cand["url"],
+            width=w,
+            height=h,
+            index_hint=idx,
+            is_white_bg=is_white,
+        )
+        if cand["source_id"] == "shopify_official":
+            score += 35.0
+        return {
+            "url": cand["url"],
+            "source_id": cand["source_id"],
+            "source_name": cand["source_name"],
+            "badge_color": cand["badge_color"],
+            "width": w,
+            "height": h,
+            "is_hd": max_dim >= min_hd_px if max_dim > 0 else False,
+            "is_white_bg": is_white,
+            "resolution_label": f"{w}×{h}px" if w and h else "Dimensi N/A",
+            "score": round(score, 2),
+        }
+
+    probed = await asyncio.gather(*(_probe(i, c) for i, c in enumerate(deduped_raw)))
+    candidates = [p for p in probed if p is not None]
+    candidates.sort(key=lambda c: (c["is_hd"], c["score"]), reverse=True)
+    return candidates
+
+
 async def search_single_sku_fast(
     item_in: CatalogItemInput,
     source_ids: list[str] | None = None,
     min_hd_px: int = 500,
     shopify_domain: str = "",
+    search_mode: str = "priority_fallback",
 ) -> dict[str, Any]:
-    """Run a fast Playwright-free HTTP packshot lookup for one catalog item (<5s)."""
+    """Run a fast Playwright-free HTTP packshot lookup prioritizing Shopify #1 (<5s)."""
     cleaned = clean_product_query(
         brand=item_in.brand,
         product_name=item_in.product_name,
@@ -443,77 +499,42 @@ async def search_single_sku_fast(
     query = (item_in.search_query or "").strip() or cleaned.query
     enabled_set = {s.strip().lower() for s in (source_ids or []) if s.strip()}
 
+    candidates: list[dict[str, Any]] = []
     raw_candidates: list[dict[str, Any]] = []
     async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+        # Priority #1: Shopify Official Brand Store
+        shopify_enabled = not enabled_set or "shopify" in enabled_set or "shopify_official" in enabled_set
         store_url = _resolve_shopify_store_url(item_in.brand, query, override_domain=shopify_domain)
-        tasks = []
-        if store_url:
-            tasks.append(_search_shopify_store(client, store_url, query, item_in.product_name))
-        if not enabled_set or "guardian" in enabled_set:
-            tasks.append(_search_guardian_graphql(client, query, item_in.product_name))
-        if not enabled_set or "beautyhaul" in enabled_set:
-            tasks.append(_search_beautyhaul_http(client, query))
+        if shopify_enabled and store_url:
+            shopify_hits = await _search_shopify_store(client, store_url, query, item_in.product_name)
+            if shopify_hits:
+                raw_candidates.extend(shopify_hits)
+                if search_mode == "priority_fallback":
+                    shopify_probed = await _probe_and_score_candidates(client, shopify_hits, min_hd_px)
+                    if any(c["is_hd"] for c in shopify_probed):
+                        candidates = shopify_probed
 
-        batches = await asyncio.gather(*tasks, return_exceptions=True)
-        for batch in batches:
-            if isinstance(batch, list):
-                raw_candidates.extend(batch)
+        if not candidates:
+            tasks = []
+            if not enabled_set or "guardian" in enabled_set:
+                tasks.append(_search_guardian_graphql(client, query, item_in.product_name))
+            if not enabled_set or "beautyhaul" in enabled_set:
+                tasks.append(_search_beautyhaul_http(client, query))
 
-        if len(raw_candidates) < 2:
-            inci_hits = await _search_incidecoder(client, query)
-            raw_candidates.extend(inci_hits)
-        if len(raw_candidates) < 2:
-            web_hits = await _search_web_images_api(client, query)
-            raw_candidates.extend(web_hits)
+            if tasks:
+                batches = await asyncio.gather(*tasks, return_exceptions=True)
+                for batch in batches:
+                    if isinstance(batch, list):
+                        raw_candidates.extend(batch)
 
-        # Deduplicate while preserving source order
-        seen_urls: set[str] = set()
-        deduped_raw: list[dict[str, Any]] = []
-        for c in raw_candidates:
-            url = c.get("url") or ""
-            if url and url not in seen_urls and is_relevant_product_image(url):
-                seen_urls.add(url)
-                deduped_raw.append(c)
+            if len(raw_candidates) < 2:
+                inci_hits = await _search_incidecoder(client, query)
+                raw_candidates.extend(inci_hits)
+            if len(raw_candidates) < 2:
+                web_hits = await _search_web_images_api(client, query)
+                raw_candidates.extend(web_hits)
 
-        deduped_raw = deduped_raw[:10]
-
-        sem = asyncio.Semaphore(5)
-
-        async def _probe(idx: int, cand: dict[str, Any]) -> dict[str, Any] | None:
-            async with sem:
-                info = await probe_remote_image_info(cand["url"], client=client)
-            if info and info.get("is_flat_icon"):
-                return None
-            w = info["width"] if info else 0
-            h = info["height"] if info else 0
-            is_white = bool(info["is_white_bg"]) if info else False
-            max_dim = max(w, h)
-            if w > 0 and h > 0 and max_dim < 180:
-                return None
-            score = score_packshot_candidate(
-                url=cand["url"],
-                width=w,
-                height=h,
-                index_hint=idx,
-                is_white_bg=is_white,
-            )
-            return {
-                "url": cand["url"],
-                "source_id": cand["source_id"],
-                "source_name": cand["source_name"],
-                "badge_color": cand["badge_color"],
-                "width": w,
-                "height": h,
-                "is_hd": max_dim >= min_hd_px if max_dim > 0 else False,
-                "is_white_bg": is_white,
-                "resolution_label": f"{w}×{h}px" if w and h else "Dimensi N/A",
-                "score": score,
-            }
-
-        probed = await asyncio.gather(*(_probe(i, c) for i, c in enumerate(deduped_raw)))
-
-    candidates = [p for p in probed if p is not None]
-    candidates.sort(key=lambda c: (c["is_hd"], c["score"]), reverse=True)
+            candidates = await _probe_and_score_candidates(client, raw_candidates, min_hd_px)
 
     selected_cover = candidates[0]["url"] if candidates else ""
     selected_source = candidates[0]["source_name"] if candidates else "-"

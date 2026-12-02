@@ -32,6 +32,16 @@ def test_vercel_entrypoint_imports_fastapi_app():
     assert mod.app is app
 
 
+def test_shopify_is_priority_one_source():
+    with TestClient(app) as client:
+        res = client.get("/api/sources")
+        assert res.status_code == 200
+        sources = res.json()["sources"]
+        assert sources[0]["id"] == "shopify"
+        assert sources[0]["priority"] == 1
+        assert sources[1]["id"] == "guardian"
+
+
 def test_team_password_auth_gate(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("TEAM_ACCESS_PASSWORD", "rahasia-tim-123")
     monkeypatch.setenv("AUTH_SECRET", "unit-test-secret")
