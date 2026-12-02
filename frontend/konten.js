@@ -228,7 +228,7 @@ async function handleStartGenerate(e) {
     const item = state.items[i];
     const nama = item.product_name || item.nama || "";
     const brand = item.raw_brand || item.brand || "";
-    updateProgress(i, total, `Memproses [${i + 1}/${total}] ${item.sku} — ${nama}`);
+    updateProgress(i, total, `Memproses [${i + 1}/${total}] ${item.sku} | ${nama}`);
 
     const allFilled = Boolean(item.deskripsi?.trim() && item.kandungan?.trim() && item.cara_pakai?.trim());
     if (fillOnlyEmpty && allFilled) {
@@ -424,6 +424,8 @@ function renderCards() {
       thumb.className = "content-thumb-mini";
       thumb.src = item.old_image_url;
       thumb.alt = item.sku;
+      thumb.width = 48;
+      thumb.height = 48;
       thumb.referrerPolicy = "no-referrer";
       thumb.onerror = () => thumb.remove();
       metaLine.appendChild(thumb);

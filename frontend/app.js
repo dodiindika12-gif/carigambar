@@ -732,7 +732,7 @@ async function runFastHttpBatch(payload) {
       const idx = nextIdx++;
       if (idx >= total) break;
       const rawItem = payload.items[idx];
-      updateProgressUI(completed, total, `Mencari [${idx + 1}/${total}] ${rawItem.sku} — ${rawItem.search_query}`);
+      updateProgressUI(completed, total, `Mencari [${idx + 1}/${total}] ${rawItem.sku} | ${rawItem.search_query}`);
 
       try {
         const res = await fetch("/api/sku/search", {
@@ -1215,6 +1215,8 @@ function buildProductReviewCard(item) {
     const oldImg = document.createElement("img");
     oldImg.src = item.old_image_url;
     oldImg.alt = `Foto lama ${item.product_name}`;
+    oldImg.width = 210;
+    oldImg.height = 210;
     oldImg.loading = "lazy";
     oldImg.referrerPolicy = "no-referrer";
     oldImg.addEventListener("error", () => {
@@ -1251,8 +1253,8 @@ function buildProductReviewCard(item) {
   const candTitle = document.createElement("p");
   candTitle.className = "pane-heading";
   candTitle.textContent = hasSelection
-    ? `Kandidat Foto HD (${candidates.length}) — Terpilih: ${item.selected_source_name || "-"}`
-    : `Kandidat Foto HD (${candidates.length}) — Tidak ada foto dipilih (SKU di-skip)`;
+    ? `Kandidat Foto HD (${candidates.length}) | Terpilih: ${item.selected_source_name || "-"}`
+    : `Kandidat Foto HD (${candidates.length}) | Tidak ada foto dipilih (SKU di-skip)`;
 
   const headControls = document.createElement("div");
   headControls.className = "candidates-head-controls";
@@ -1341,6 +1343,8 @@ function buildProductReviewCard(item) {
       const img = document.createElement("img");
       img.src = cand.url;
       img.alt = `${item.search_query} - ${cand.source_name}`;
+      img.width = 240;
+      img.height = 240;
       img.loading = "lazy";
       img.referrerPolicy = "no-referrer";
       frame.appendChild(img);

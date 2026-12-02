@@ -3,8 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Isi Deskripsi, Kandungan &amp; Cara Pakai — beautykendari.id</title>
+  <title>Isi Deskripsi, Kandungan &amp; Cara Pakai | beautykendari.id</title>
   <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Pacifico&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -13,16 +17,18 @@
   <header class="site-header">
     <div class="header-inner">
       <div class="brand-block">
-        <span class="brand-mark" aria-hidden="true">BC</span>
+        <span class="brand-mark" aria-hidden="true">Bk</span>
         <div>
-          <p class="brand-title">Beauty Catalog Studio</p>
-          <p class="brand-subtitle">Menu Pengisian <strong>Deskripsi</strong>, <strong>Kandungan</strong> &amp; <strong>Cara Pakai</strong> — <strong>beautykendari.id</strong></p>
+          <p class="brand-title"><span class="brand-wordmark">Beauty</span> Catalog Studio</p>
+          <p class="brand-subtitle">Menu Pengisian Deskripsi, Kandungan &amp; Cara Pakai | <strong>beautykendari.id</strong></p>
         </div>
       </div>
 
       <nav class="main-nav" aria-label="Navigasi menu tools">
-        <a href="/" class="nav-tool-pill">Update Foto HD (1:1)</a>
-        <a href="/konten" class="nav-tool-pill is-active">Isi Deskripsi &amp; Kandungan</a>
+        <div class="nav-segmented">
+          <a href="/" class="nav-tool-pill"><i class="fa-solid fa-images" aria-hidden="true"></i> Update Foto HD (1:1)</a>
+          <a href="/konten" class="nav-tool-pill is-active"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Isi Deskripsi &amp; Kandungan</a>
+        </div>
       </nav>
 
       <div class="header-actions">
@@ -31,7 +37,9 @@
           <span class="status-dot" aria-hidden="true"></span>
           <span id="global-status-text">Siap dijalankan</span>
         </div>
-        <button type="button" id="auth-logout-btn" class="btn-ghost-sm" hidden>Keluar</button>
+        <button type="button" id="auth-logout-btn" class="btn-ghost-sm" hidden>
+          <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Keluar
+        </button>
       </div>
     </div>
   </header>
@@ -121,7 +129,10 @@
             <h2>Progres &amp; Log Eksekusi</h2>
             <p class="panel-sub">Hasil dapat langsung diedit per baris sebelum ekspor Excel.</p>
           </div>
-          <button type="button" id="export-excel-btn" class="btn-primary" disabled>Unduh Excel (.xlsx) Siap Upload</button>
+          <button type="button" id="export-excel-btn" class="btn-success" disabled>
+            <i class="fa-solid fa-file-excel" aria-hidden="true"></i>
+            Unduh Excel (.xlsx) Siap Upload
+          </button>
         </div>
 
         <div class="metrics-strip">
