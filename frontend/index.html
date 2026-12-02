@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Beauty Catalog HD Cover Updater — beautykendari.id</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Langsung ke konten utama</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-block">
+        <span class="brand-mark" aria-hidden="true">BC</span>
+        <div>
+          <p class="brand-title">Beauty Catalog HD Cover Updater</p>
+          <p class="brand-subtitle">Pembaruan Sampul &amp; Galeri Packshot HD untuk <strong>beautykendari.id</strong></p>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Navigasi bagian utama">
+        <a href="#import-katalog">Import Katalog</a>
+        <a href="#review-visual">Review Visual</a>
+        <a href="#pengaturan-sumber">Pengaturan Sumber</a>
+        <a href="#etika">Kepatuhan</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="job-status-pill" id="global-status-pill" data-state="idle" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="global-status-text">Siap dijalankan</span>
+        </div>
+        <button type="button" id="auth-logout-btn" class="btn-ghost-sm" hidden>Keluar</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Team Access Password Gate -->
+  <dialog id="auth-gate-modal" class="app-modal auth-modal" aria-labelledby="auth-modal-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="auth-modal-title">Akses Tim Beauty Kendari</h2>
+        <p class="panel-sub">Masukkan password tim untuk menggunakan web tools kurasi katalog.</p>
+      </div>
+    </div>
+    <form id="auth-login-form" class="modal-body">
+      <div class="field-group">
+        <label for="auth-password-input">Password Tim</label>
+        <input id="auth-password-input" type="password" required autocomplete="current-password" placeholder="Masukkan password akses...">
+      </div>
+      <p id="auth-error-msg" class="field-error" hidden></p>
+      <div class="form-actions">
+        <button type="submit" id="auth-submit-btn" class="btn-primary">Masuk</button>
+      </div>
+    </form>
+  </dialog>
+
+  <main id="main-content" class="studio-shell">
+    <section class="studio-intro" aria-labelledby="page-heading">
+      <div class="intro-copy">
+        <h1 id="page-heading">Beauty Catalog HD Cover Updater</h1>
+        <p class="intro-desc">
+          Unggah katalog Excel/CSV, rapikan judul marketplace otomatis dengan Smart Query Cleaner,
+          cari foto packshot HD dari Sociolla, Watsons Indonesia, BeautyHaul, dan Guardian Indonesia, lalu kurasi sampul utama &amp; galeri sebelum ekspor ke Excel atau ZIP 1:1.
+        </p>
+      </div>
+      <div class="intro-quick-actions">
+        <button type="button" id="load-sample-btn" class="btn-primary-outline">Muat Contoh Katalog (5 Produk)</button>
+        <a href="/api/catalog/template" class="btn-secondary-sm" download>Unduh Template Excel</a>
+      </div>
+    </section>
+
+    <!-- 1. Import Katalog & Pengaturan Eksekusi -->
+    <section id="import-katalog" class="import-grid" aria-labelledby="import-heading">
+      <div class="panel control-panel">
+        <div class="panel-header">
+          <h2 id="import-heading">1. Import &amp; Kontrol Scraper</h2>
+        </div>
+
+        <div class="upload-dropzone" id="upload-dropzone">
+          <label for="catalog-file-input" class="upload-label">
+            <span class="upload-title">Pilih file Excel (.xlsx) atau CSV (.csv)</span>
+            <span class="upload-hint">Mendukung format Informasi Penjualan sistem (id, sku, nama, status, kategori, brand, deskripsi, kandungan, cara_pakai, foto_1_sampul..foto_10)</span>
+          </label>
+          <input id="catalog-file-input" type="file" accept=".xlsx,.xls,.csv" class="file-input-control">
+          <p id="upload-status-text" class="field-hint">Belum ada file diunggah.</p>
+          <p id="upload-error" class="field-error" hidden></p>
+        </div>
+
+        <form id="catalog-run-form" novalidate>
+          <div class="field-row-2">
+            <div class="field-group">
+              <label for="engine-mode-select">Mesin Pencari</label>
+              <select id="engine-mode-select" name="engine_mode">
+                <option value="auto">Otomatis (Cloud Cepat di Vercel / Lokal Playwright)</option>
+                <option value="fast_http">Cloud API Cepat (Shopify, Guardian GraphQL, BeautyHaul, Google)</option>
+                <option value="playwright">Browser Playwright Lokal</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="shopify-domain-input">Domain Brand Shopify (Opsional)</label>
+              <input id="shopify-domain-input" type="text" placeholder="mis. www.glad2glow.com">
+              <p class="field-hint">Otomatis terdeteksi untuk Glad2Glow, COSRX, Skintific, Originote.</p>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="search-mode-select">Mode Pencarian Multi-Sumber</label>
+            <select id="search-mode-select" name="search_mode">
+              <option value="priority_fallback">Priority &amp; Fallback (Sociolla -&gt; Watsons -&gt; BeautyHaul -&gt; Guardian)</option>
+              <option value="all_sources">Cari di Semua Sumber (Bandingkan Hasil)</option>
+            </select>
+            <p class="field-hint">
+              Mode Priority berhenti saat sumber prioritas menemukan foto HD; Mode Semua Sumber mengumpulkan kandidat dari ketiganya.
+            </p>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label-text">Sumber Target Aktif</span>
+            <div id="active-sources-checklist" class="source-checklist"></div>
+          </div>
+
+          <div class="field-row-3">
+            <div class="field-group">
+              <label for="delay-seconds">Delay (detik)</label>
+              <input id="delay-seconds" type="number" min="0" max="30" step="0.5" value="1.5">
+            </div>
+            <div class="field-group">
+              <label for="concurrency-input">Concurrency</label>
+              <input id="concurrency-input" type="number" min="1" max="4" step="1" value="1">
+            </div>
+            <div class="field-group">
+              <label for="min-hd-px">Min HD (px)</label>
+              <input id="min-hd-px" type="number" min="100" max="2000" step="50" value="500">
+            </div>
+          </div>
+
+          <div class="toggle-group">
+            <label class="checkbox-label" for="headless-toggle">
+              <input id="headless-toggle" type="checkbox" checked>
+              <span>Jalankan browser Playwright secara Headless</span>
+            </label>
+            <label class="checkbox-label" for="match-variants-toggle">
+              <input id="match-variants-toggle" type="checkbox" checked>
+              <span>Cocokkan opsi varian/shade di halaman produk</span>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="start-job-btn" class="btn-primary">Mulai Pencarian HD</button>
+            <button type="button" id="pause-resume-btn" class="btn-secondary" disabled>Pause</button>
+            <button type="button" id="cancel-job-btn" class="btn-secondary" disabled>Hentikan</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Editable Queue Table + Smart Query Cleaner -->
+      <div class="panel queue-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Antrean Katalog &amp; Smart Query Cleaner</h2>
+            <p class="panel-sub" id="queue-summary-text">0 produk siap dicari. Query dapat diedit manual sebelum atau sesudah scraping.</p>
+          </div>
+          <div class="toolbar-controls">
+            <button type="button" id="reclean-queries-btn" class="btn-ghost-sm" disabled>Reset Query Otomatis</button>
+          </div>
+        </div>
+
+        <div id="queue-empty-state" class="state-box">
+          <h3>Belum Ada Katalog Dimuat</h3>
+          <p>
+            Unggah file Excel/CSV di sebelah kiri atau klik <strong>Muat Contoh Katalog (5 Produk)</strong> untuk melihat hasil normalisasi Smart Query Cleaner.
+          </p>
+        </div>
+
+        <div id="queue-table-wrap" class="table-scroll queue-scroll" hidden>
+          <table class="queue-table">
+            <thead>
+              <tr>
+                <th scope="col">SKU / ID</th>
+                <th scope="col">Produk &amp; Varian Asli</th>
+                <th scope="col">Query Pencarian (Edit Manual)</th>
+                <th scope="col">Foto Lama</th>
+              </tr>
+            </thead>
+            <tbody id="queue-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Progress, Metrics & Real-Time Log -->
+    <section class="progress-section" aria-label="Progres dan log eksekusi">
+      <div class="metrics-strip">
+        <div class="metric-cell">
+          <span class="metric-label">Total Katalog</span>
+          <strong class="metric-value" id="metric-total-catalog">0</strong>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">Sudah Diproses</span>
+          <strong class="metric-value" id="metric-processed">0</strong>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">Sampul HD Terpilih</span>
+          <strong class="metric-value" id="metric-covered">0</strong>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">Total Kandidat Foto</span>
+          <strong class="metric-value" id="metric-candidates">0</strong>
+        </div>
+      </div>
+
+      <div class="panel progress-panel">
+        <div class="progress-meta">
+          <span id="stage-label">Belum ada proses scraping aktif</span>
+          <span id="progress-ratio" class="tabular-num">0 / 0</span>
+        </div>
+        <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+
+        <div id="error-banner" class="alert-banner alert-error" role="alert" hidden>
+          <strong>Terjadi Kesalahan:</strong>
+          <span id="error-banner-text"></span>
+        </div>
+
+        <div class="log-box-header">
+          <span>Log Eksekusi Real-Time</span>
+          <button type="button" id="clear-logs-btn" class="btn-ghost-sm">Bersihkan Log</button>
+        </div>
+        <div id="log-console" class="log-console" role="log" aria-live="polite" aria-label="Log proses scraping">
+          <p class="log-empty">Log proses akan muncul di sini saat pencarian HD dimulai.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Dashboard Review Visual -->
+    <section id="review-visual" class="panel review-panel" aria-labelledby="review-heading">
+      <div class="panel-header review-header">
+        <div>
+          <h2 id="review-heading">2. Dashboard Review Visual (Foto Lama vs Kandidat HD)</h2>
+          <p class="panel-sub" id="review-summary-text">Belum ada hasil pencarian untuk direview.</p>
+        </div>
+
+        <div class="export-bar">
+          <div class="drive-export-group">
+            <label for="drive-folder-input" class="sr-only">Nama folder Google Drive</label>
+            <input id="drive-folder-input" type="text" class="drive-folder-input" placeholder="Nama folder Drive (opsional)">
+            <button type="button" id="process-drive-excel-btn" class="btn-primary" disabled>
+              Proses 1:1 Putih + Upload Drive + Export Excel
+            </button>
+          </div>
+
+          <button type="button" id="download-excel-btn" class="btn-primary-outline" disabled>
+            Unduh Excel (.xlsx)
+          </button>
+
+          <div class="zip-controls">
+            <label class="checkbox-inline" for="zip-square-toggle">
+              <input id="zip-square-toggle" type="checkbox" checked>
+              <span>Auto 1:1 (1080x1080 px putih)</span>
+            </label>
+            <label class="checkbox-inline" for="zip-remove-bg-toggle">
+              <input id="zip-remove-bg-toggle" type="checkbox" checked>
+              <span>Auto-Remove BG to White</span>
+            </label>
+            <label for="zip-format-select" class="sr-only">Format gambar ZIP</label>
+            <select id="zip-format-select" class="select-compact">
+              <option value="JPG">JPG</option>
+              <option value="WEBP">WebP</option>
+            </select>
+            <button type="button" id="download-zip-btn" class="btn-secondary-sm" disabled>
+              Unduh ZIP Gambar
+            </button>
+          </div>
+          <p id="drive-status-note" class="field-hint drive-status-note"></p>
+        </div>
+      </div>
+
+      <div id="drive-result-banner" class="drive-result-banner" hidden>
+        <span id="drive-result-text"></span>
+        <a id="drive-result-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-secondary-sm">Buka Folder Google Drive</a>
+      </div>
+
+      <div class="review-filters">
+        <div class="filter-inputs">
+          <label for="review-search-input" class="sr-only">Filter produk di review visual</label>
+          <input id="review-search-input" type="search" class="search-input" placeholder="Cari SKU, Nama Produk, atau Query...">
+          <label for="review-status-filter" class="sr-only">Filter status hasil</label>
+          <select id="review-status-filter" class="select-compact">
+            <option value="all">Semua Status</option>
+            <option value="found_hd">HD Ditemukan</option>
+            <option value="low_res">Resolusi Rendah</option>
+            <option value="not_found">Belum Ditemukan</option>
+            <option value="skipped">Di-skip (Tidak Ada Foto)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="review-empty-state" class="state-box">
+        <h3>Menunggu Hasil Pencarian Kandidat HD</h3>
+        <p>
+          Muat katalog pada langkah 1 lalu klik <strong>Mulai Pencarian HD</strong>. Kandidat foto dari Sociolla, Watsons Indonesia, BeautyHaul, dan Guardian Indonesia akan tampil berdampingan dengan Foto Lama di sini.
+        </p>
+      </div>
+
+      <div id="review-loading-state" class="state-box" hidden>
+        <h3>Sedang Mencari Packshot HD Multi-Sumber</h3>
+        <p id="review-loading-detail">Browser Playwright sedang memindai halaman pencarian dan galeri produk...</p>
+      </div>
+
+      <div id="review-cards-list" class="review-cards-list" hidden></div>
+    </section>
+
+    <!-- 3. Pengaturan Sumber Website & Selector -->
+    <section id="pengaturan-sumber" class="panel settings-panel" aria-labelledby="sources-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="sources-heading">3. Pengaturan Sumber Website &amp; Selector</h2>
+          <p class="panel-sub">Tambah, ubah selector CSS/XPath, atau atur ulang urutan prioritas sumber target kapan saja.</p>
+        </div>
+        <div class="toolbar-controls">
+          <button type="button" id="add-source-btn" class="btn-primary-outline">+ Tambah Sumber</button>
+          <button type="button" id="reset-sources-btn" class="btn-ghost-sm">Reset Default</button>
+        </div>
+      </div>
+
+      <div id="sources-list" class="sources-list"></div>
+    </section>
+
+    <!-- 4. Etika & Kepatuhan -->
+    <section id="etika" class="panel compliance-panel" aria-labelledby="ethics-heading">
+      <h2 id="ethics-heading">Catatan Rate Limiting, Etika &amp; Hak Cipta</h2>
+      <div class="compliance-grid">
+        <div class="compliance-item">
+          <h3>Rate Limiting &amp; Kepatuhan</h3>
+          <p>
+            Gunakan jeda minimal 1.5 detik dan batasi concurrency (1-2) agar tidak membebani server Sociolla, Watsons Indonesia, maupun BeautyHaul serta patuhi kebijakan <code>robots.txt</code> dan Terms of Service situs target.
+          </p>
+        </div>
+        <div class="compliance-item">
+          <h3>Hak Cipta Aset Gambar</h3>
+          <p>
+            Seluruh foto produk merupakan hak cipta pemilik merek resmi atau platform terkait. Gunakan gambar hasil kurasi secara bertanggung jawab untuk kebutuhan katalog resmi yang sah.
+          </p>
+        </div>
+        <div class="compliance-item">
+          <h3>Standarisasi Grid Katalog</h3>
+          <p>
+            Opsi ekspor ZIP 1:1 (1080x1080 px, background putih) menyelaraskan rasio foto sampul agar tampilan etalase <strong>beautykendari.id</strong> rapi tanpa terpotong.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p>Beauty Catalog HD Cover Updater</p>
+      <p>Ekspor Excel: Format Sistem (<code>id</code>, <code>sku</code>, <code>nama</code>, <code>status</code>, <code>kategori</code>, <code>brand</code>, <code>deskripsi</code>, <code>kandungan</code>, <code>cara_pakai</code>, <code>foto_1_sampul</code>..<code>foto_10</code>)</p>
+    </div>
+  </footer>
+
+  <!-- Image Preview Modal -->
+  <dialog id="image-modal" class="app-modal" aria-labelledby="modal-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="modal-title">Pratinjau Resolusi Penuh</h2>
+        <p id="modal-subtitle" class="panel-sub"></p>
+      </div>
+      <button type="button" id="modal-close-btn" class="btn-secondary-sm">Tutup</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-img-frame">
+        <img id="modal-img" src="" alt="" width="480" height="480" referrerpolicy="no-referrer">
+      </div>
+      <div class="modal-url-row">
+        <label for="modal-url-input">URL Gambar Sumber</label>
+        <div class="url-copy-pair">
+          <input id="modal-url-input" type="text" readonly class="mono-input">
+          <button type="button" id="modal-copy-btn" class="btn-primary-outline">Salin URL</button>
+          <a id="modal-open-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-secondary-sm">Buka Tab</a>
+        </div>
+        <p id="modal-copy-feedback" class="field-hint" aria-live="polite"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Source Editor Modal -->
+  <dialog id="source-modal" class="app-modal" aria-labelledby="source-modal-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="source-modal-title">Konfigurasi Sumber Website</h2>
+        <p class="panel-sub">Atur template pencarian dan selector CSS/XPath untuk sumber target.</p>
+      </div>
+      <button type="button" id="source-modal-close-btn" class="btn-secondary-sm">Tutup</button>
+    </div>
+    <form id="source-editor-form" class="modal-body">
+      <input type="hidden" id="src-edit-mode" value="edit">
+      <div class="field-row-2">
+        <div class="field-group">
+          <label for="src-id">ID Sumber (huruf kecil)</label>
+          <input id="src-id" type="text" required class="mono-input" placeholder="mis. sephora">
+        </div>
+        <div class="field-group">
+          <label for="src-name">Nama Sumber</label>
+          <input id="src-name" type="text" required placeholder="mis. Sephora Indonesia">
+        </div>
+      </div>
+      <div class="field-row-2">
+        <div class="field-group">
+          <label for="src-base-url">URL Utama</label>
+          <input id="src-base-url" type="url" required placeholder="https://www.sephora.co.id/">
+        </div>
+        <div class="field-group">
+          <label for="src-badge-color">Warna Badge</label>
+          <input id="src-badge-color" type="text" class="mono-input" value="#475569">
+        </div>
+      </div>
+      <div class="field-group">
+        <label for="src-search-template">Template URL Pencarian (gunakan <code>{query}</code>)</label>
+        <input id="src-search-template" type="text" required class="mono-input" placeholder="https://www.sociolla.com/search?q={query}">
+      </div>
+      <div class="field-group">
+        <label for="src-sel-links">Selector Link Produk di Hasil Pencarian</label>
+        <input id="src-sel-links" type="text" class="mono-input">
+      </div>
+      <div class="field-group">
+        <label for="src-sel-name">Selector Nama Produk (Halaman Detail)</label>
+        <input id="src-sel-name" type="text" class="mono-input">
+      </div>
+      <div class="field-group">
+        <label for="src-sel-variants">Selector Opsi Varian / Shade</label>
+        <input id="src-sel-variants" type="text" class="mono-input">
+      </div>
+      <div class="field-group">
+        <label for="src-sel-images">Selector Elemen Gambar Galeri</label>
+        <input id="src-sel-images" type="text" class="mono-input">
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary">Simpan Sumber</button>
+        <button type="button" id="source-modal-cancel-btn" class="btn-secondary">Batal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
