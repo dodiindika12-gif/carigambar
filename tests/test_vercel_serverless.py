@@ -417,3 +417,64 @@ async def test_content_generate_unreachable_9router_falls_back_without_500(monke
     monkeypatch.delenv("AI_API_KEY", raising=False)
     monkeypatch.delenv("AI_BASE_URL", raising=False)
     monkeypatch.delenv("AI_MODEL", raising=False)
+
+
+@pytest.mark.asyncio
+async def test_rejects_mismatched_face_mist_for_wardah_roll_on_deodorant():
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "guardianindonesia.co.id/graphql" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "products": {
+                            "items": [
+                                {
+                                    "name": "Wardah Lightening Face Mist 60ml",
+                                    "short_description": {"html": "<p>Wardah Lightening Face Mist adalah face mist 3-in-1.</p>"},
+                                    "description": {"html": "<p>Semprotkan ke wajah dengan jarak 20 cm.</p>"},
+                                }
+                            ]
+                        }
+                    }
+                },
+            )
+        if "incidecoder.com/search" in url:
+            return httpx.Response(
+                200,
+                text='<a href="/products/wardah-lightening-face-mist">Wardah Lightening Face Mist</a>',
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real_client(*args, **kwargs)
+
+    with patch("backend.content_generator.httpx.AsyncClient", side_effect=patched_client):
+        with TestClient(app) as client:
+            res = client.post(
+                "/api/content/generate",
+                json={
+                    "item": {
+                        "sku": "2005010070062",
+                        "nama": "WARDAH 119 / WARDAH Roll On For Her/Him 60 ml",
+                        "brand": "Wardah",
+                        "kategori": "Personal Care / Body Care / Deodorant",
+                        "deskripsi": "",
+                        "kandungan": "",
+                        "cara_pakai": "",
+                    },
+                    "fill_only_empty": True,
+                    "use_ai": False,
+                },
+            )
+            assert res.status_code == 200
+            item = res.json()["item"]
+            assert "face mist" not in item["deskripsi"].lower()
+            assert "deodorant roll-on" in item["deskripsi"].lower()
+            assert "ketiak" in item["cara_pakai"].lower()
+            assert "odour" in item["kandungan"].lower() or "odor" in item["kandungan"].lower()

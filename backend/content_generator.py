@@ -16,7 +16,7 @@ import httpx
 from backend.fast_search import (
     _fetch_shopify_catalog,
     _resolve_shopify_store_url,
-    _text_similarity_score,
+    is_confident_product_match,
 )
 from backend.image_tools import DEFAULT_USER_AGENT
 from backend.query_cleaner import clean_product_query
@@ -92,9 +92,41 @@ BENEFIT_SIGNAL_PHRASES: list[tuple[tuple[str, ...], str]] = [
     (("long wear", "longwear", "tahan lama", "waterproof", "transferproof", "12 jam", "24h"), "memiliki ketahanan pemakaian lama yang tetap rapi untuk aktivitas seharian"),
     (("exfoliat", "peeling", "low ph", "smooth", "dead skin"), "membantu membersihkan sel kulit mati dan kotoran dengan lembut tanpa membuat kulit terasa ketarik"),
     (("eyelash", "brow", "bulu mata", "alis"), "membantu menutrisi serta merawat kekuatan bulu mata dan alis agar tampak lebih lentik dan lebat"),
+    (("deodorant", "roll on", "roll-on", "antiperspirant"), "membantu mengurangi keringat berlebih, menjaga kesegaran sepanjang hari, dan mencegah bau badan"),
+    (("body mist", "parfum", "eau de", "cologne", "perfume"), "memberikan keharuman lembut yang menyegarkan sepanjang hari untuk aktivitas harian"),
+    (("shampoo", "sampo", "conditioner", "hair", "rambut"), "membantu membersihkan, menutrisi, dan menjaga kelembutan serta kesehatan helai rambut"),
 ]
 
 CATEGORY_USAGE_GUIDES: list[tuple[tuple[str, ...], str]] = [
+    (
+        ("roll on", "roll-on", "deodorant", "antiperspirant"),
+        "1. Pastikan kulit area ketiak dalam keadaan bersih dan kering setelah mandi.\n"
+        "2. Oleskan roll-on secukupnya secara merata pada area ketiak.\n"
+        "3. Biarkan mengering beberapa saat sebelum mengenakan pakaian agar terasa nyaman dan tidak meninggalkan noda.",
+    ),
+    (
+        ("body mist", "fragrance mist", "parfum", "eau de", "cologne", "perfume"),
+        "1. Semprotkan pada titik nadi tubuh (pergelangan tangan, leher, atau di belakang telinga) dari jarak sekitar 15–20 cm.\n"
+        "2. Dapat disemprotkan ulang sesuai kebutuhan agar kesegaran dan aromanya tetap terjaga sepanjang hari.",
+    ),
+    (
+        ("shampoo", "sampo"),
+        "1. Basahi rambut dan kulit kepala secara menyeluruh.\n"
+        "2. Tuangkan shampoo secukupnya ke telapak tangan, busakan, lalu pijat lembut kulit kepala selama 1–2 menit.\n"
+        "3. Bilas hingga bersih sempurna dan lanjutkan dengan conditioner bila diperlukan.",
+    ),
+    (
+        ("conditioner", "hair mask"),
+        "1. Setelah keramas, peras lembut kelebihan air pada rambut.\n"
+        "2. Aplikasikan produk secukupnya dari batang hingga ujung rambut, hindari kulit kepala.\n"
+        "3. Diamkan 2–5 menit lalu bilas hingga bersih.",
+    ),
+    (
+        ("body scrub", "lulur"),
+        "1. Aplikasikan merata pada kulit tubuh yang bersih dalam kondisi lembap atau sedikit basah.\n"
+        "2. Pijat lembut dengan gerakan memutar untuk membantu mengangkat sel kulit mati.\n"
+        "3. Bilas hingga bersih dengan air lalu keringkan dengan handuk lembut.",
+    ),
     (
         ("cushion",),
         "1. Tekan puff secara perlahan pada bantalan cushion secukupnya.\n"
@@ -273,24 +305,42 @@ def get_ai_provider_info() -> dict[str, Any]:
     return {"provider": "smart_id", "model": "web-extractor-id", "configured": False}
 
 
+def _clean_lookup_terms(brand: str, nama: str) -> list[str]:
+    base = re.sub(r"\[[^\]]+\]", " ", nama or "")
+    # Remove standalone numeric store/catalog codes like "119 /" before product name
+    base = re.sub(r"\b\d{2,4}\s*/\s*", " ", base)
+    base = base.replace("/", " ")
+    cleaned_q = clean_product_query(brand=brand, product_name=base).query
+    # Short focused query (up to 5 words without trailing volume) for retailer GraphQL/search
+    no_size = re.sub(r"\b\d+(?:\.\d+)?\s?(?:ml|gr|g|mg|oz)\b", "", cleaned_q, flags=re.I)
+    short_q = " ".join(no_size.split()[:5]).strip()
+    terms: list[str] = []
+    for t in (short_q, cleaned_q):
+        if t and t not in terms:
+            terms.append(t)
+    return terms
+
+
 async def _lookup_shopify_text(
     client: httpx.AsyncClient,
     store_url: str,
     query: str,
+    brand: str,
     nama: str,
+    kategori: str = "",
 ) -> dict[str, Any] | None:
     products = await _fetch_shopify_catalog(client, store_url)
     if not products:
         return None
-    ref = f"{nama} {query}"
     best_score = 0.0
     best_prod: dict[str, Any] | None = None
     for prod in products:
-        sc = _text_similarity_score(ref, str(prod.get("title") or ""))
-        if sc > best_score:
+        p_title = str(prod.get("title") or "")
+        ok, sc = is_confident_product_match(brand, nama or query, p_title, kategori=kategori)
+        if ok and sc > best_score:
             best_score = sc
             best_prod = prod
-    if not best_prod or best_score < 0.38:
+    if not best_prod:
         return None
     body_text = html_to_clean_text(str(best_prod.get("body_html") or ""))
     if not body_text:
@@ -299,29 +349,39 @@ async def _lookup_shopify_text(
     return {"source": f"Shopify ({host})", "title": str(best_prod.get("title") or ""), "raw_text": body_text}
 
 
-async def _lookup_guardian_text(client: httpx.AsyncClient, query: str, nama: str) -> dict[str, Any] | None:
-    try:
-        resp = await client.post(
-            "https://guardianindonesia.co.id/graphql",
-            json={"query": GUARDIAN_TEXT_QUERY, "variables": {"search": query, "pageSize": 6}},
-            headers={"User-Agent": DEFAULT_USER_AGENT, "Content-Type": "application/json"},
-            timeout=12.0,
-        )
-        if resp.status_code != 200:
-            return None
-        items = (((resp.json() or {}).get("data") or {}).get("products") or {}).get("items") or []
-    except Exception:
-        return None
+async def _lookup_guardian_text(
+    client: httpx.AsyncClient,
+    brand: str,
+    nama: str,
+    kategori: str = "",
+) -> dict[str, Any] | None:
+    items: list[dict[str, Any]] = []
+    for term in _clean_lookup_terms(brand, nama):
+        try:
+            resp = await client.post(
+                "https://guardianindonesia.co.id/graphql",
+                json={"query": GUARDIAN_TEXT_QUERY, "variables": {"search": term, "pageSize": 8}},
+                headers={"User-Agent": DEFAULT_USER_AGENT, "Content-Type": "application/json"},
+                timeout=12.0,
+            )
+            if resp.status_code != 200:
+                continue
+            batch = (((resp.json() or {}).get("data") or {}).get("products") or {}).get("items") or []
+            if batch:
+                items.extend(batch)
+                break
+        except Exception:
+            continue
 
-    ref = f"{nama} {query}"
     best_score = 0.0
     best_item: dict[str, Any] | None = None
     for it in items:
-        sc = _text_similarity_score(ref, str(it.get("name") or ""))
-        if sc > best_score:
+        p_name = str(it.get("name") or "")
+        ok, sc = is_confident_product_match(brand, nama, p_name, kategori=kategori)
+        if ok and sc > best_score:
             best_score = sc
             best_item = it
-    if not best_item or best_score < 0.35:
+    if not best_item:
         return None
 
     short_txt = html_to_clean_text(((best_item.get("short_description") or {}).get("html")) or "")
@@ -332,26 +392,48 @@ async def _lookup_guardian_text(client: httpx.AsyncClient, query: str, nama: str
     return {"source": "Guardian Indonesia", "title": str(best_item.get("name") or ""), "raw_text": combined}
 
 
-async def _lookup_incidecoder_text(client: httpx.AsyncClient, query: str) -> dict[str, Any] | None:
+async def _lookup_incidecoder_text(
+    client: httpx.AsyncClient,
+    brand: str,
+    nama: str,
+    kategori: str = "",
+) -> dict[str, Any] | None:
+    terms = _clean_lookup_terms(brand, nama)
+    if not terms:
+        return None
     try:
         resp = await client.get(
-            f"https://incidecoder.com/search?query={quote_plus(query)}",
+            f"https://incidecoder.com/search?query={quote_plus(terms[0])}",
             headers={"User-Agent": DEFAULT_USER_AGENT},
             timeout=10.0,
         )
         if resp.status_code != 200:
             return None
-        links = re.findall(r'href="(/products/[^"]+)"', resp.text)
-        if not links:
+        matches = re.findall(r'<a[^>]*href="(/products/[^"]+)"[^>]*>(.*?)</a>', resp.text, flags=re.S | re.I)
+        best_href = ""
+        best_score = 0.0
+        for href, raw_anchor in matches:
+            anchor_title = html_to_clean_text(raw_anchor) or href.replace("/products/", "").replace("-", " ")
+            ok, sc = is_confident_product_match(brand, nama, anchor_title, kategori=kategori)
+            if ok and sc > best_score:
+                best_score = sc
+                best_href = href
+        if not best_href:
             return None
         prod_resp = await client.get(
-            f"https://incidecoder.com{links[0]}",
+            f"https://incidecoder.com{best_href}",
             headers={"User-Agent": DEFAULT_USER_AGENT},
             timeout=10.0,
         )
         if prod_resp.status_code != 200:
             return None
         page_html = prod_resp.text
+        h1_m = re.search(r"<h1[^>]*>(.*?)</h1>", page_html, flags=re.S | re.I)
+        page_title = html_to_clean_text(h1_m.group(1)) if h1_m else best_href
+        ok, _ = is_confident_product_match(brand, nama, page_title, kategori=kategori)
+        if not ok:
+            return None
+
         key_ings = []
         for m in re.findall(r'<a[^>]*href="/ingredients/[^"]+"[^>]*>([^<]+)</a>', page_html, flags=re.I):
             ing = html.unescape(m).strip()
@@ -370,16 +452,22 @@ async def lookup_product_knowledge(
     brand: str,
     nama: str,
     shopify_domain: str = "",
+    kategori: str = "",
 ) -> dict[str, Any]:
     """Gather official descriptions & real ingredients from Shopify, Guardian, and INCI Decoder."""
-    query = clean_product_query(brand=brand, product_name=nama).query
+    terms = _clean_lookup_terms(brand, nama)
+    query = terms[0] if terms else clean_product_query(brand=brand, product_name=nama).query
     base_key = build_base_product_key(brand, nama)
 
     async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
         store_url = _resolve_shopify_store_url(brand, query, override_domain=shopify_domain)
-        shopify_task = _lookup_shopify_text(client, store_url, query, nama) if store_url else asyncio.sleep(0, result=None)
-        guardian_task = _lookup_guardian_text(client, query, nama)
-        inci_task = _lookup_incidecoder_text(client, query)
+        shopify_task = (
+            _lookup_shopify_text(client, store_url, query, brand, nama, kategori=kategori)
+            if store_url
+            else asyncio.sleep(0, result=None)
+        )
+        guardian_task = _lookup_guardian_text(client, brand, nama, kategori=kategori)
+        inci_task = _lookup_incidecoder_text(client, brand, nama, kategori=kategori)
 
         shopify_hit, guardian_hit, inci_hit = await asyncio.gather(
             shopify_task,
@@ -482,6 +570,21 @@ def _infer_hero_ingredients_from_text(nama: str, kategori: str, evidence: dict[s
 
     if not bullets:
         cat_low = f"{nama} {kategori}".lower()
+        if any(k in cat_low for k in ("roll on", "roll-on", "deodorant", "antiperspirant")):
+            return (
+                "• Odor-Control & Antiperspirant Agents: Membantu mengurangi keringat berlebih sekaligus mencegah bau badan sepanjang hari.\n"
+                "• Skin Conditioning Agents: Membantu menjaga kulit area ketiak tetap terasa lembut dan nyaman."
+            )
+        if any(k in cat_low for k in ("body mist", "parfum", "eau de", "cologne", "perfume")):
+            return (
+                "• Fragrance Blend: Memberikan aroma menyegarkan yang tahan lama untuk aktivitas sehari-hari.\n"
+                "• Moisturizing Humectant: Membantu menjaga kulit terasa nyaman saat disemprotkan."
+            )
+        if any(k in cat_low for k in ("shampoo", "sampo", "conditioner", "hair")):
+            return (
+                "• Mild Cleansing / Conditioning Agents: Membantu membersihkan dan menjaga kelembutan helai rambut.\n"
+                "• Panthenol & Botanical Extracts: Membantu menutrisi agar rambut tampak sehat dan mudah diatur."
+            )
         if "makeup" in cat_low or "cushion" in cat_low or "lip" in cat_low:
             return (
                 "• Skin Conditioning Agents: Membantu menjaga kulit atau bibir tetap terasa lembut dan nyaman selama riasan dipakai.\n"
@@ -520,6 +623,17 @@ def _infer_usage(nama: str, kategori: str, evidence: dict[str, Any]) -> str:
 def _infer_product_type_label(nama: str, kategori: str) -> str:
     combined = f"{nama} {kategori}".lower()
     mapping = (
+        ("roll on", "deodorant roll-on"),
+        ("roll-on", "deodorant roll-on"),
+        ("deodorant", "deodorant perawatan ketiak"),
+        ("antiperspirant", "deodorant antiperspirant"),
+        ("body mist", "body mist penyegar tubuh"),
+        ("parfum", "parfum pewangi tubuh"),
+        ("eau de", "parfum pewangi tubuh"),
+        ("shampoo", "shampoo perawatan rambut"),
+        ("sampo", "shampoo perawatan rambut"),
+        ("conditioner", "conditioner pelembut rambut"),
+        ("body scrub", "lulur / body scrub eksfoliasi tubuh"),
         ("cushion", "cushion wajah"),
         ("setting spray", "penyemprot pengunci riasan (setting spray)"),
         ("sunscreen", "tabir surya (sunscreen)"),
@@ -568,6 +682,9 @@ def _infer_description(brand: str, nama: str, kategori: str, evidence: dict[str,
 
     clean_name = re.sub(r"\[[^\]]+\]", "", nama or "").strip()
     clean_name = re.sub(r"\bG2G\b", "Glad2Glow", clean_name, flags=re.I)
+    # Remove redundant "BRAND 119 / BRAND ..." store prefixes
+    if brand:
+        clean_name = re.sub(rf"^{re.escape(brand)}\s+\d{{2,4}}\s*/\s*{re.escape(brand)}\s+", f"{brand} ", clean_name, flags=re.I)
     clean_name = re.sub(r"\s*[-–|]\s*(?:FULL|REFILL)?\s*\d{1,2}\.?\s*[A-Za-z ]+$", "", clean_name, flags=re.I).strip()
     brand_prefix = f"{brand} " if brand and brand.lower() not in clean_name.lower() else ""
     product_type = _infer_product_type_label(nama, kategori)

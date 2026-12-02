@@ -106,6 +106,88 @@ def validate_public_http_url(url: str) -> str:
     return cleaned
 
 
+PRODUCT_FORM_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("deodorant", ("roll on", "roll-on", "deodorant", "antiperspirant")),
+    ("face_mist", ("face mist", "setting spray")),
+    ("body_mist", ("body mist", "fragrance mist", "eau de parfum", "eau de toilette", "parfum", "perfume", "cologne")),
+    ("cushion", ("cushion",)),
+    ("sunscreen", ("sunscreen", "sunblock", "sun gel", "sun cream", "sun fluid")),
+    ("cleanser", ("facial wash", "face wash", "cleanser", "cleansing gel", "cleansing foam", "sabun cuci muka")),
+    ("micellar", ("micellar",)),
+    ("toner", ("toner", "skin refiner")),
+    ("lip", ("lip cream", "lip tint", "lipstick", "lip matte", "lip gloss", "lip balm", "lip serum")),
+    ("acne_patch", ("acne patch", "pimple patch")),
+    ("eye_lash", ("eyelash", "lash serum", "brow serum", "eye serum", "eye cream")),
+    ("shampoo", ("shampoo", "sampo", "conditioner", "hair serum", "hair mask", "hair tonic")),
+    ("scrub", ("body scrub", "lulur")),
+    ("powder", ("loose powder", "compact powder", "two way cake", "bedak")),
+)
+
+NON_DISTINCTIVE_TOKENS = {
+    "ml", "gr", "mg", "oz", "for", "her", "him", "with", "and", "the", "of", "in",
+    "pcs", "pc", "full", "refill", "size", "new", "edition", "original", "bpom",
+}
+
+
+def _detect_product_forms(text: str) -> set[str]:
+    low = f" {(text or '').lower()} "
+    matched: set[str] = set()
+    for group_name, phrases in PRODUCT_FORM_GROUPS:
+        for ph in phrases:
+            if re.search(rf"\b{re.escape(ph)}\b", low):
+                matched.add(group_name)
+                break
+    return matched
+
+
+def is_confident_product_match(
+    brand: str,
+    product_name: str,
+    candidate_title: str,
+    kategori: str = "",
+) -> tuple[bool, float]:
+    """
+    Verify candidate product belongs to the same product type and shares distinctive core tokens.
+    Prevents false positives where only brand + volume match (e.g. Wardah Roll On 60ml vs Wardah Face Mist 60ml).
+    """
+    if not candidate_title.strip():
+        return False, 0.0
+
+    expected_text = f"{product_name} {kategori}".strip()
+    expected_forms = _detect_product_forms(expected_text)
+    candidate_forms = _detect_product_forms(candidate_title)
+    if expected_forms and candidate_forms and not (expected_forms & candidate_forms):
+        return False, 0.0
+
+    brand_tokens = set(_tokenize_norm(brand))
+    if "g2g" in brand_tokens or "glad2glow" in brand_tokens:
+        brand_tokens |= {"g2g", "glad2glow"}
+
+    exp_core = {
+        t
+        for t in _tokenize_norm(product_name)
+        if t not in brand_tokens and t not in NON_DISTINCTIVE_TOKENS and not t.isdigit()
+    }
+    cand_core = {
+        t
+        for t in _tokenize_norm(candidate_title)
+        if t not in brand_tokens and t not in NON_DISTINCTIVE_TOKENS and not t.isdigit()
+    }
+    if not exp_core or not cand_core:
+        return False, 0.0
+
+    shared = exp_core & cand_core
+    if not shared:
+        return False, 0.0
+
+    core_ratio = len(shared) / max(len(exp_core), 1)
+    if len(exp_core) >= 2 and core_ratio < 0.45 and len(shared) < 2:
+        return False, 0.0
+
+    full_sim = _text_similarity_score(product_name, candidate_title)
+    return True, full_sim
+
+
 def _tokenize_norm(text: str) -> list[str]:
     cleaned = re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
     return [t for t in cleaned.split() if len(t) >= 2 or t.isdigit()]
@@ -188,6 +270,7 @@ async def _search_shopify_store(
     store_url: str,
     query: str,
     raw_name: str,
+    brand: str = "",
 ) -> list[dict[str, Any]]:
     products = await _fetch_shopify_catalog(client, store_url)
     if not products:
@@ -197,6 +280,9 @@ async def _search_shopify_store(
     ranked: list[tuple[float, dict[str, Any], list[str]]] = []
     for prod in products:
         p_title = str(prod.get("title") or "")
+        ok, _ = is_confident_product_match(brand, raw_name or query, p_title)
+        if not ok:
+            continue
         p_images = [str(im.get("src") or "") for im in (prod.get("images") or []) if im.get("src")]
         variants = prod.get("variants") or []
         best_score = _text_similarity_score(search_ref, p_title)
@@ -235,6 +321,7 @@ async def _search_guardian_graphql(
     client: httpx.AsyncClient,
     query: str,
     raw_name: str,
+    brand: str = "",
 ) -> list[dict[str, Any]]:
     search_terms = [query]
     tokens = _tokenize_norm(query)
@@ -267,7 +354,9 @@ async def _search_guardian_graphql(
     scored: list[tuple[float, list[str]]] = []
     for prod in items_found:
         p_name = str(prod.get("name") or "")
-        sim = _text_similarity_score(search_ref, p_name)
+        ok, sim = is_confident_product_match(brand, raw_name or query, p_name)
+        if not ok:
+            continue
         urls: list[str] = []
         img = (prod.get("image") or {}).get("url")
         if img:
@@ -506,7 +595,7 @@ async def search_single_sku_fast(
         shopify_enabled = not enabled_set or "shopify" in enabled_set or "shopify_official" in enabled_set
         store_url = _resolve_shopify_store_url(item_in.brand, query, override_domain=shopify_domain)
         if shopify_enabled and store_url:
-            shopify_hits = await _search_shopify_store(client, store_url, query, item_in.product_name)
+            shopify_hits = await _search_shopify_store(client, store_url, query, item_in.product_name, brand=item_in.brand)
             if shopify_hits:
                 raw_candidates.extend(shopify_hits)
                 if search_mode == "priority_fallback":
@@ -517,7 +606,7 @@ async def search_single_sku_fast(
         if not candidates:
             tasks = []
             if not enabled_set or "guardian" in enabled_set:
-                tasks.append(_search_guardian_graphql(client, query, item_in.product_name))
+                tasks.append(_search_guardian_graphql(client, query, item_in.product_name, brand=item_in.brand))
             if not enabled_set or "beautyhaul" in enabled_set:
                 tasks.append(_search_beautyhaul_http(client, query))
 

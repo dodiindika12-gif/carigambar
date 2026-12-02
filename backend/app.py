@@ -615,6 +615,7 @@ async def generate_sku_content_endpoint(req: GenerateContentRequest) -> dict[str
         brand=brand,
         nama=nama,
         shopify_domain=req.shopify_domain,
+        kategori=kategori,
     )
     generated = await generate_product_copy(
         brand=brand,
